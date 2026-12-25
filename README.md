@@ -17,9 +17,24 @@ Unlike the direction of tomorrow's price, which is close to unpredictable, volat
 
 A client sends a ticker's recent daily prices to `POST /predict` and receives the forecast volatility for the next 5 trading days.
 
-**Target:** realized volatility over the next 5 trading days (standard deviation of daily log returns).
+**Target:** realized volatility over the next 5 trading days: the root mean square of daily log returns, annualized, in percent.
 **Metric:** mean absolute error (MAE).
 **Baseline:** "next week will be like last week" (the most recent 5-day volatility), and a linear model (HAR) that is the standard benchmark in finance.
+
+## Results so far
+
+From [`notebook.ipynb`](notebook.ipynb) (EDA, training and tuning of linear, tree, random forest and XGBoost models):
+
+| Model | Validation MAE (2022-23) | Test MAE (2024-25) |
+|---|---|---|
+| Baseline: next week = last week | 12.00 | 12.76 |
+| HAR (standard linear benchmark) | 9.69 | 9.84 |
+| XGBoost (tuned) | 8.76 | 9.34 |
+| **Ridge, all features (selected)** | **8.76** | **9.30** |
+
+MAE is in annualized volatility points. Ridge and XGBoost tie on validation. Walk-forward validation over 2019-2023 settles it:
+Ridge beats HAR in every year and stays reliable in the 2020 crash, where XGBoost's error is 2.3 points higher (trees cannot
+forecast beyond the volatility levels they were trained on). Ridge is selected.
 
 ## Data
 
@@ -44,6 +59,7 @@ A client sends a ticker's recent daily prices to `POST /predict` and receives th
 ├── src/                   # training and serving code
 ├── tests/                 # tests
 ├── download_data.py       # regenerates the dataset from Yahoo Finance
+├── notebook.ipynb         # data checks, EDA, model training and selection
 ├── requirements.txt       # dependencies for training and serving
 └── requirements-dev.txt   # plus notebook, data download and test dependencies
 ```
@@ -59,6 +75,12 @@ cd stock-volatility
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
+```
+
+To run the notebook:
+
+```bash
+jupyter notebook notebook.ipynb
 ```
 
 To regenerate the dataset (optional, it is already in `data/`):
