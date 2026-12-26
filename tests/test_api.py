@@ -53,3 +53,10 @@ def test_invalid_requests_are_rejected(change, reason):
     bad = build_request('TSLA', '2025-12-23')
     change(bad)
     assert client.post('/predict', json=bad).status_code == 422, reason
+
+
+def test_sample_request_file_is_up_to_date():
+    """sample_request.json (used by /docs and curl) is the same request predict_test.py builds."""
+    import json
+    with open('sample_request.json') as f:
+        assert json.load(f) == REQUEST

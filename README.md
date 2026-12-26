@@ -2,7 +2,7 @@
 
 Forecasts how much a stock's price will swing over the **next 5 trading days**, from its recent prices and the market's mood.
 
-> Work in progress: data, notebook, training script and web API are done. Docker and Kubernetes deployment come next.
+> Work in progress: everything up to Docker is done. Kubernetes deployment comes next.
 
 ## Problem
 
@@ -32,6 +32,37 @@ Forecasts how much a stock's price will swing over the **next 5 trading days**, 
 
 **Works for:** large US stocks, including stocks it was not trained on (tested on 20 unseen stocks).
 **Not for:** stocks listed for less than 67 trading days, non-US stocks, ETFs and crypto.
+
+## Quick start (for reviewers)
+
+You do not need to find any stock data: the repository includes the data and a ready-made request.
+
+**1. Start the service**, with Docker (nothing else to install):
+
+```bash
+git clone https://github.com/kkzzbb/stock-volatility.git
+cd stock-volatility
+docker build -t stock-volatility .
+docker run --rm -p 9696:9696 stock-volatility
+```
+
+**2. Send a request**, in a second terminal from the project folder. Pick any of these:
+
+| Option | Command | Needs |
+|---|---|---|
+| Test script | `python3 predict_test.py` | Python 3 only, no packages |
+| Any stock and date in the data | `python3 predict_test.py --ticker KO --date 2024-08-05` | Python 3 only |
+| curl with the sample file | `curl -X POST localhost:9696/predict -H 'Content-Type: application/json' -d @sample_request.json` | curl |
+| Browser | open http://localhost:9696/docs → `POST /predict` → **Try it out** → **Execute** (the Tesla request is pre-filled) | a browser |
+
+Response:
+
+```json
+{"ticker": "TSLA", "as_of": "2025-12-23", "predicted_volatility": 27.92, "expected_weekly_move_pct": 3.93}
+```
+
+- `predict_test.py` builds the request from the committed `data/` folder: the last 67 days of prices for the chosen stock, its sector and the matching VIX values.
+- Any of the 60 stocks in `data/prices.csv` and `data/prices_holdout.csv` works, for any date from April 2015 to December 2025.
 
 ## Data
 
@@ -86,7 +117,8 @@ Details, charts and the full analysis are in [`notebook.ipynb`](notebook.ipynb).
 
 ```
 ├── data/                  # committed dataset (see Data)
-├── docs/                  # detailed documentation
+├── docs/
+│   └── api.md             # API reference: endpoints, request and response fields
 ├── src/
 │   ├── features.py        # feature engineering, shared by training and serving
 │   ├── model.py           # the selected model (Ridge with its preprocessing)
@@ -97,6 +129,8 @@ Details, charts and the full analysis are in [`notebook.ipynb`](notebook.ipynb).
 ├── download_data.py       # regenerates the dataset from Yahoo Finance
 ├── notebook.ipynb         # data checks, EDA, model training and selection
 ├── predict_test.py        # sends a sample request to the running API
+├── sample_request.json    # a ready-made request (Tesla, 2025-12-23)
+├── Dockerfile             # container for the web API
 ├── requirements.txt       # dependencies for training and serving
 └── requirements-dev.txt   # plus notebook, data download and test dependencies
 ```
@@ -131,51 +165,25 @@ python -m src.train
 
 ## Run the web API
 
+Without Docker (virtual environment activated):
+
 ```bash
 uvicorn src.predict:app --host 0.0.0.0 --port 9696
+python predict_test.py      # in a second terminal
 ```
 
-In a second terminal (with the virtual environment activated), send a sample request built from the committed data:
+Endpoints, request and response fields, and validation rules: [docs/api.md](docs/api.md).
+
+## Run with Docker
 
 ```bash
-python predict_test.py                                   # Tesla, 2025-12-23
-python predict_test.py --ticker KO --date 2024-08-05     # any stock in data/, any date
+docker build -t stock-volatility .
+docker run --rm -p 9696:9696 stock-volatility
 ```
 
-```json
-{
-  "ticker": "TSLA",
-  "as_of": "2025-12-23",
-  "predicted_volatility": 27.92,
-  "expected_weekly_move_pct": 3.93
-}
-```
-
-**Endpoints**
-
-| Endpoint | Purpose |
-|---|---|
-| `GET /health` | returns `{"status": "ok"}` |
-| `POST /predict` | the forecast (request format below) |
-| `GET /docs` | interactive documentation, to try requests in the browser |
-
-**`POST /predict` request**
-
-```json
-{
-  "ticker": "TSLA",
-  "sector": "Consumer Discretionary",
-  "prices": [
-    {"date": "2025-09-19", "open": 421.82, "high": 429.47, "low": 421.72, "close": 426.07, "volume": 93131000},
-    "... at least 67 trading days, oldest first ..."
-  ],
-  "vix": [16.48, 17.62, 16.87, 14.91, 14.08, 14.00]
-}
-```
-
-- `sector`: one of `Communication Services`, `Consumer Discretionary`, `Consumer Staples`, `Energy`, `Financials`, `Health Care`, `Industrials`, `Materials`, `Real Estate`, `Technology`, `Utilities`.
-- `vix`: at least the last 6 daily VIX closes, oldest first. The last one is for the same day as the last price.
-- Invalid requests (unknown sector, fewer than 67 days, dates out of order, high below low, non-positive values) get HTTP 422 with an explanation.
+- The image contains only what serving needs: `src/`, `model.bin`, `sample_request.json` and the packages in `requirements.txt`.
+- It runs as a non-root user and listens on port 9696 (change with `-e PORT=...`).
+- Test it with any option from the [Quick start](#quick-start-for-reviewers).
 
 ## Run the tests
 

@@ -1,6 +1,8 @@
 """Send a forecast request to the running API, built from the committed data.
 
 Usage: python predict_test.py [--url http://localhost:9696] [--ticker TSLA] [--date 2025-12-23]
+       python predict_test.py --save sample_request.json   # only write the request body to a file
+Needs only the Python standard library and the data/ folder.
 """
 import argparse
 import csv
@@ -39,9 +41,17 @@ def main():
     parser.add_argument('--url', default='http://localhost:9696')
     parser.add_argument('--ticker', default='TSLA')
     parser.add_argument('--date', default='2025-12-23')
+    parser.add_argument('--save', help='write the request body to this file instead of sending it')
     args = parser.parse_args()
 
     body = build_request(args.ticker, args.date)
+    if args.save:
+        prices = ',\n'.join('    ' + json.dumps(p) for p in body['prices'])
+        with open(args.save, 'w') as f:
+            f.write(f'{{\n  "ticker": {json.dumps(body["ticker"])},\n  "sector": {json.dumps(body["sector"])},\n'
+                    f'  "prices": [\n{prices}\n  ],\n  "vix": {json.dumps(body["vix"])}\n}}\n')
+        print(f'Saved a request for {args.ticker} on {args.date} to {args.save}')
+        return
     request = Request(f"{args.url.rstrip('/')}/predict", data=json.dumps(body).encode(),
                       headers={'Content-Type': 'application/json'})
     with urlopen(request, timeout=30) as response:
