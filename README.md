@@ -2,7 +2,7 @@
 
 Forecasts how much a stock's price will swing over the **next 5 trading days**, from its recent prices and the market's mood.
 
-> Work in progress: data, notebook and model selection are done. Training script, web API, Docker and deployment come next.
+> Work in progress: data, notebook, training script and web API are done. Docker and Kubernetes deployment come next.
 
 ## Problem
 
@@ -27,7 +27,7 @@ Forecasts how much a stock's price will swing over the **next 5 trading days**, 
 **You get** one number: forecast volatility for the next 5 trading days, in **annualized %**.
 
 - Divide by about 7.1 to get the typical move over the week.
-- Example: Tesla on 2025-12-23 → forecast **27.3**, so a typical weekly move of about **±3.8%** (the actual value was 30.1).
+- Example: Tesla on 2025-12-23 → forecast **27.9**, so a typical weekly move of about **±3.9%** (the actual value was 30.1).
 - For reference, a typical large US stock is around 20-30, and Coca-Cola is around 12.
 
 **Works for:** large US stocks, including stocks it was not trained on (tested on 20 unseen stocks).
@@ -87,10 +87,16 @@ Details, charts and the full analysis are in [`notebook.ipynb`](notebook.ipynb).
 ```
 ├── data/                  # committed dataset (see Data)
 ├── docs/                  # detailed documentation
-├── src/                   # training and serving code
-├── tests/                 # tests
+├── src/
+│   ├── features.py        # feature engineering, shared by training and serving
+│   ├── model.py           # the selected model (Ridge with its preprocessing)
+│   ├── train.py           # trains the final model, saves model.bin
+│   └── predict.py         # web API (FastAPI)
+├── tests/                 # feature and API tests
+├── model.bin              # trained model, created by src/train.py
 ├── download_data.py       # regenerates the dataset from Yahoo Finance
 ├── notebook.ipynb         # data checks, EDA, model training and selection
+├── predict_test.py        # sends a sample request to the running API
 ├── requirements.txt       # dependencies for training and serving
 └── requirements-dev.txt   # plus notebook, data download and test dependencies
 ```
@@ -114,7 +120,74 @@ Run the notebook:
 jupyter notebook notebook.ipynb
 ```
 
-Regenerate the dataset (optional, it is already in `data/`):
+## Train the model
+
+```bash
+python -m src.train
+```
+
+- Checks the setup first: trains on 2015-2023 and prints the 2024-2025 test MAE (9.300, same as the notebook).
+- Then trains the final model on all data (2015-2025) and saves `model.bin` (already committed, so this step is optional).
+
+## Run the web API
+
+```bash
+uvicorn src.predict:app --host 0.0.0.0 --port 9696
+```
+
+In a second terminal (with the virtual environment activated), send a sample request built from the committed data:
+
+```bash
+python predict_test.py                                   # Tesla, 2025-12-23
+python predict_test.py --ticker KO --date 2024-08-05     # any stock in data/, any date
+```
+
+```json
+{
+  "ticker": "TSLA",
+  "as_of": "2025-12-23",
+  "predicted_volatility": 27.92,
+  "expected_weekly_move_pct": 3.93
+}
+```
+
+**Endpoints**
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | returns `{"status": "ok"}` |
+| `POST /predict` | the forecast (request format below) |
+| `GET /docs` | interactive documentation, to try requests in the browser |
+
+**`POST /predict` request**
+
+```json
+{
+  "ticker": "TSLA",
+  "sector": "Consumer Discretionary",
+  "prices": [
+    {"date": "2025-09-19", "open": 421.82, "high": 429.47, "low": 421.72, "close": 426.07, "volume": 93131000},
+    "... at least 67 trading days, oldest first ..."
+  ],
+  "vix": [16.48, 17.62, 16.87, 14.91, 14.08, 14.00]
+}
+```
+
+- `sector`: one of `Communication Services`, `Consumer Discretionary`, `Consumer Staples`, `Energy`, `Financials`, `Health Care`, `Industrials`, `Materials`, `Real Estate`, `Technology`, `Utilities`.
+- `vix`: at least the last 6 daily VIX closes, oldest first. The last one is for the same day as the last price.
+- Invalid requests (unknown sector, fewer than 67 days, dates out of order, high below low, non-positive values) get HTTP 422 with an explanation.
+
+## Run the tests
+
+```bash
+pytest
+```
+
+- Checks that the API computes features exactly as training did, that the target only uses future days, and that the API accepts valid and rejects invalid requests.
+
+## Regenerate the dataset
+
+Optional, the data is already in `data/`:
 
 ```bash
 python download_data.py
