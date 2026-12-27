@@ -1,0 +1,14 @@
+# One stable address in front of the pods; spreads requests across them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: stock-volatility
+  labels:
+    app: stock-volatility
+spec:
+  type: ClusterIP
+  selector:
+    app: stock-volatility
+  ports:
+    - port: 80
+      targetPort: 9696

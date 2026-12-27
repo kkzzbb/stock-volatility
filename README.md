@@ -2,8 +2,6 @@
 
 Forecasts how much a stock's price will swing over the **next 5 trading days**, from its recent prices and the market's mood.
 
-> Work in progress: everything up to Docker is done. Kubernetes deployment comes next.
-
 ## Problem
 
 - **Volatility** = how much a price moves, up *or* down. It answers "how risky is this stock next week?", not "will it go up?".
@@ -118,7 +116,9 @@ Details, charts and the full analysis are in [`notebook.ipynb`](notebook.ipynb).
 ```
 ├── data/                  # committed dataset (see Data)
 ├── docs/
-│   └── api.md             # API reference: endpoints, request and response fields
+│   ├── api.md             # API reference: endpoints, request and response fields
+│   └── deployment-kubernetes.md   # step-by-step Kubernetes deployment
+├── k8s/                   # Kubernetes deployment (manifests and deploy script)
 ├── src/
 │   ├── features.py        # feature engineering, shared by training and serving
 │   ├── model.py           # the selected model (Ridge with its preprocessing)
@@ -184,6 +184,19 @@ docker run --rm -p 9696:9696 stock-volatility
 - The image contains only what serving needs: `src/`, `model.bin`, `sample_request.json` and the packages in `requirements.txt`.
 - It runs as a non-root user and listens on port 9696 (change with `-e PORT=...`).
 - Test it with any option from the [Quick start](#quick-start-for-reviewers).
+
+## Deploy to Kubernetes
+
+The service is deployed to a local Kubernetes cluster created with [kind](https://kind.sigs.k8s.io/) (Kubernetes in Docker, free, no cloud account).
+Kubernetes runs 2 copies of the API, checks their health, and replaces any copy that fails.
+
+```bash
+bash k8s/deploy.sh                                                              # build, create cluster, deploy
+kubectl --context kind-stock-volatility port-forward service/stock-volatility 9696:80
+python3 predict_test.py                                                         # in a second terminal
+```
+
+Prerequisites, what each file does, testing and clean-up: [docs/deployment-kubernetes.md](docs/deployment-kubernetes.md).
 
 ## Run the tests
 

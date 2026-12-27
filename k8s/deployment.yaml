@@ -1,0 +1,42 @@
+# Runs 2 copies (pods) of the API container and replaces any that fail.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-volatility
+  labels:
+    app: stock-volatility
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: stock-volatility
+  template:
+    metadata:
+      labels:
+        app: stock-volatility
+    spec:
+      containers:
+        - name: api
+          image: stock-volatility:v1
+          imagePullPolicy: IfNotPresent   # the image is loaded into kind, not pulled from a registry
+          ports:
+            - containerPort: 9696
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:                 # send traffic only once the model is loaded
+            httpGet:
+              path: /health
+              port: 9696
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:                  # restart the container if it stops responding
+            httpGet:
+              path: /health
+              port: 9696
+            initialDelaySeconds: 10
+            periodSeconds: 15
